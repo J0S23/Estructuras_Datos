@@ -366,7 +366,7 @@ def _dibujar_vista(screen, vista, mundo, jugadores, dueño, zonas, mostrar_hitbo
         turno = (todos.index(dueño) if dueño in todos else 0) + navegacion.Navegacion.cuadro
         campo = vision.campo_de(dueño.hitbox.center, vision.obstaculos(
             mundo, extras.get("puertas_dobles", ()), extras.get("compuertas", ())),
-            dueño=dueño, puede_esperar=len(todos) >= 2 and turno % 2 == 1)
+            dueño=dueño, puede_esperar=len(todos) >= 2 and turno % max(2, len(todos)) != 0)
         aliens = [a for a in aliens if campo.ve_a(a.hitbox)]
         npcs = [n for n in npcs if campo.ve_a(n.hitbox)]
     # Los que están adentro de la sala oculta no se ven desde afuera.

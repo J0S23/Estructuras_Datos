@@ -126,6 +126,7 @@ from screens import celular as dibujo_celular
 
 
 ANCHO_VENTANA, ALTO_VENTANA = 960, 600
+RES_PARTIDA_MAX = (1280, 720)     # la partida con 3-4 jugadores o dos pantallas (Game._lienzo_reducido)
 
 # El mapa ya no se fija aquí: lo dice Hitboxes/mapa_activo.json, que se cambia
 # desde el editor de mapa (Editores/editor_mapa.py, tecla M).
@@ -255,6 +256,11 @@ class Game:
         self.segunda = None
         self.dos_pantallas = True
         self._abrir_segunda()
+        # La partida con 3-4 jugadores o dos pantallas, más chica y agrandada
+        # (_lienzo_reducido; reducir_partida = False para dibujar a tamaño completo).
+        self.reducir_partida = True
+        self._lienzo = None
+        self._pantalla_real = None
         self.clock = pygame.time.Clock()
 
         idioma.cargar_preferencia()          # Guardado/opciones.json (español si no hay)
@@ -384,6 +390,59 @@ class Game:
             return pygame.display.set_mode(self._tamano_escritorio(), pygame.NOFRAME)
         return pygame.display.set_mode((ANCHO_VENTANA, ALTO_VENTANA))
 
+    # -- Resolución reducida en la partida --------------------------------------
+
+    def _lienzo_reducido(self):
+        """¿La partida se dibuja más chica y se agranda? Con 3 o 4 jugadores, o
+        con la otra pantalla prendida, la pantalla principal se dibuja a lo sumo
+        a RES_PARTIDA_MAX y se agranda al mostrarla (Diego, nov 26: tirones con
+        pantallas divididas y 4 jugadores). Dibujar es casi todo copiar
+        píxeles; a 1280x720 son 2.25 veces menos que a 1920x1080 y agrandar
+        cuesta mucho menos que eso. En los menús, la intro y los resultados,
+        tamaño completo."""
+        if self.current_screen != "partida" or not self.reducir_partida:
+            return None
+        if len(self.jugadores) < 3 and self.segunda is None:
+            return None
+        real = self._pantalla_real or self.screen
+        w, h = real.get_size()
+        k = min(1.0, RES_PARTIDA_MAX[0] / w, RES_PARTIDA_MAX[1] / h)
+        if k > 0.8:
+            # (a 1366x768 y así, achicar un poquito no ahorra casi nada y
+            # agrandar de a 1.07 deja los píxeles disparejos)
+            return None
+        tam = (max(1, int(w * k)), max(1, int(h * k)))
+        if self._lienzo is None or self._lienzo.get_size() != tam:
+            self._lienzo = pygame.Surface(tam).convert()
+        return self._lienzo
+
+    def _usar_lienzo(self, lienzo):
+        """Dibujar en `lienzo` (o, con None, en la pantalla de verdad)."""
+        if lienzo is None:
+            if self._pantalla_real is not None:
+                self.screen, self._pantalla_real = self._pantalla_real, None
+                self._aplicar_tamano()
+            return
+        if self._pantalla_real is None:
+            self._pantalla_real = self.screen
+        if self.screen is not lienzo:
+            self.screen = lienzo
+            self._aplicar_tamano()
+
+    def _presentar_lienzo(self):
+        """El lienzo chico, agrandado a la pantalla (sin suavizar: es pixel art
+        y suavizar costaba ~4 veces más)."""
+        if self._pantalla_real is not None:
+            pygame.transform.scale(self.screen, self._pantalla_real.get_size(), self._pantalla_real)
+
+    def _a_lienzo(self, pos):
+        """Un punto del mouse en la pantalla de verdad, en el lienzo chico."""
+        if self._pantalla_real is None:
+            return pos
+        rw, rh = self._pantalla_real.get_size()
+        lw, lh = self.screen.get_size()
+        return (int(pos[0] * lw / rw), int(pos[1] * lh / rh))
+
     # -- Segunda pantalla -------------------------------------------------------
 
     def _abrir_segunda(self):
@@ -482,6 +541,7 @@ class Game:
 
     def alternar_pantalla_completa(self):
         self.pantalla_completa = not self.pantalla_completa
+        self._pantalla_real = None
         self.screen = self._crear_ventana()
         self._aplicar_tamano()
 
@@ -2060,10 +2120,12 @@ class Game:
         self._actualizar_demo(dt)
         self.transitions.update(self, dt)
         t1 = time.perf_counter()
+        self._usar_lienzo(self._lienzo_reducido())
         self._dibujar()
         t2 = time.perf_counter()
         if self.mostrar_fps:
             self._medir_cuadro(dt, (t1 - t0) * 1000, (t2 - t1) * 1000)
+        self._presentar_lienzo()
         pygame.display.flip()
         if self.segunda is not None:
             self.segunda.mostrar()
@@ -2322,6 +2384,11 @@ class Game:
 
     def _manejar_eventos(self):
         for evento in pygame.event.get():
+            if self._pantalla_real is not None and hasattr(evento, "pos"):
+                # (dibujando en el lienzo chico: el mouse, a sus coordenadas)
+                datos = dict(evento.dict)
+                datos["pos"] = self._a_lienzo(evento.pos)
+                evento = pygame.event.Event(evento.type, datos)
             if evento.type in EVENTOS_ACTIVIDAD:
                 self._menu_quieto_ms = 0        # (alguien está ahí: nada de demo)
             if evento.type == pygame.QUIT:

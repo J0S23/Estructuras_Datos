@@ -56,6 +56,10 @@ COLOR_FLECHA = (255, 214, 64)
 ALTO_CONSOLA = sprites_objetos.ALTOS["consola"]
 
 
+_objetivos = {}            # id del dueño -> (misión, ms, dónde estaba, su objetivo)
+OBJETIVO_CADA_MS = 250
+
+
 def dibujar_flecha_objetivo(screen, vista, camara, dueño, mision, dificultad, red, tiempo_ms):
     """Dificultades fáciles (dificultad.py): una flecha amarilla hacia lo que
     toca hacer (Mision.punto_objetivo). Si ya va a verificar un rumor en NEXUS,
@@ -64,7 +68,18 @@ def dibujar_flecha_objetivo(screen, vista, camara, dueño, mision, dificultad, r
         return
     if red is not None and red.investigando.get(dueño) is not None:
         return
-    objetivo = mision.punto_objetivo(dueño)
+    # (Calcularlo en cada cuadro y en cada vista costaba ~1.5 ms por cuadro con
+    # 4 jugadores, contando caminos: se reusa unos cuadros si no se movió mucho.)
+    guardado = _objetivos.get(id(dueño))
+    c = dueño.hitbox.center
+    if (guardado is not None and guardado[0] is mision and 0 <= tiempo_ms - guardado[1] < OBJETIVO_CADA_MS
+            and abs(guardado[2][0] - c[0]) + abs(guardado[2][1] - c[1]) < 48):
+        objetivo = guardado[3]
+    else:
+        objetivo = mision.punto_objetivo(dueño)
+        if len(_objetivos) > 16:
+            _objetivos.clear()
+        _objetivos[id(dueño)] = (mision, tiempo_ms, c, objetivo)
     if objetivo is None:
         return
     (x, y), texto = objetivo
